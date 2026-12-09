@@ -105,7 +105,7 @@ const Signup = () => {
             const data = await userSignup(userData)
 
             if (data.status) {
-                console.log(data, "data")
+                // console.log(data, "data")
                 setIsVerify(false)
                 alert(data.msg || 'Login successfull')
                 // const token = data.accessToken
@@ -116,7 +116,7 @@ const Signup = () => {
             } else {
                 setIsVerify(false)
                 setErrorMsg(data.msg)
-                console.log(errorMsg)
+                // console.log(errorMsg)
             }
 
         } else {

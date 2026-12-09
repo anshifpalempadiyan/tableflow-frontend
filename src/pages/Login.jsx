@@ -46,7 +46,7 @@ const Login = () => {
             alert(data.msg || 'Login successfull')
         } else {
             setIsLoading(false)
-            console.log(errorMsg)
+            // console.log(errorMsg)
             setErrorMsg(data.msg)
         }
 
