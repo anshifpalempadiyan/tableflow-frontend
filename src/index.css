@@ -29,3 +29,17 @@ body {
 
  
 }
+
+@page { size: A4 landscape; margin: 10mm; }
+
+.print-page-break { break-before: page; }
+
+@media print {
+  body > #root { display: none !important; }
+  .print-overlay {
+    position: static !important;
+    overflow: visible !important;
+    background: none !important;
+    backdrop-filter: none !important;
+  }
+}

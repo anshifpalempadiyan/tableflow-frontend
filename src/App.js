@@ -7,6 +7,7 @@ import Welcome from "./pages/Welcome";
 import Setup from "./pages/Setup";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
+import ToastHost from "./Components/ToastHost";
 
 
 function App() {
@@ -28,6 +29,7 @@ function App() {
         <Route  path="/reset-password" element={ <ResetPassword /> } />
 
       </Routes>
+      <ToastHost />
     </>
   );
 }
