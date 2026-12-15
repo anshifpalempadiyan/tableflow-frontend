@@ -13,13 +13,14 @@ const OPTIONS = [
 ]
 const SAMPLE_SEATS = 6
 
-const ChairPatternPopup = ({ onChoose, busy = false }) => {
+const ChairPatternPopup = ({ onChoose, busy = false, onClose }) => {
     const [pattern, setPattern] = useState(null)
 
     return (
         <Modal
             title="How are the chairs arranged around your tables?"
-            subtitle="This sets the chairs on every table now. You can change each table on its own later."
+            onClose={onClose}
+            subtitle={onClose ? 'This replaces the chairs of every table, including any you changed by hand.' : 'This sets the chairs on every table now. You can change each table on its own later.'}
             size="lg"
             footer={
                 <Button size="lg" disabled={!pattern || busy} onClick={() => onChoose(pattern)}>

@@ -16,8 +16,9 @@ import { buildFloorState } from '../utils/floor'
 import { checkLine } from '../utils/merge'
 import { offerBookings } from '../utils/assign'
 import { addDays, formatDay, fromInputs, toDateInput, toTimeInput } from '../utils/time'
-import { makeDemo } from '../data/demoData'
 import { toast } from '../store/toastStore'
+import useDashboardData from '../hooks/useDashboardData'
+import useDashboardActions from '../hooks/useDashboardActions'
 
 
 const CHIPS = [
@@ -37,16 +38,12 @@ const saved = (what) => toast.success(`${what} (design preview: nothing was save
 
 
 
-const noop = () => {}
+// const noop = () => {}
 
-// DESIGN STEP: this page runs on sample data (src/data/demoData.js). Nothing here talks to the server yet.
-// DESIGN STEP: this page runs on sample data (src/data/demoData.js). Nothing here talks to the server yet.
+
 const Dashboard = () => {
-    const demo = useMemo(() => makeDemo(), [])
-    const now = useMemo(() => new Date(), [])
-
-    const [at, setAt] = useState(() => new Date())
-    const [following, setFollowing] = useState(true)
+    const { phase, retry, layout, setLayout, bookings, at, setAt, following, setFollowing, now, reload, goNow } = useDashboardData()
+    const actions = useDashboardActions({ layout, setLayout, reload })
     const [zoom, setZoom] = useState(1)
     const [highlightId, setHighlightId] = useState(null)
     const [showClosed, setShowClosed] = useState(false)
@@ -61,16 +58,17 @@ const Dashboard = () => {
     const [mergeInfo, setMergeInfo] = useState(null)          // { tables, direction }
     const [mergeError, setMergeError] = useState(null)
     const [mergeTries, setMergeTries] = useState(0)
-    const [showFirst, setShowFirst] = useState(false)
+    const [changeChairs, setChangeChairs] = useState(false)
     const [showSettings, setShowSettings] = useState(false)
     const [showPrint, setShowPrint] = useState(false)
 
-    const floor = useMemo(() => buildFloorState(demo.layout, demo.bookings, at, now), [demo, at, now])
-    const nameById = useMemo(() => new Map(demo.layout.tables.map((t) => [t.id, t.name])), [demo])
-    const offered = useMemo(() => offerBookings(demo.bookings), [demo])
+    const floor = useMemo(() => (layout ? buildFloorState(layout, bookings, at, now) : null), [layout, bookings, at, now])
+    const nameById = useMemo(() => new Map((layout?.tables || []).map((t) => [t.id, t.name])), [layout])
+    const offered = useMemo(() => offerBookings(bookings), [bookings])
 
     const counts = useMemo(() => {
         const c = { free: 0, booked: 0, seated: 0, disabled: 0 }
+        if (!floor) return c
         floor.cells.forEach((cell) => {
             if (cell.kind === 'free') c.free += 1
             else if (cell.kind === 'booked') c.booked += 1
@@ -84,7 +82,7 @@ const Dashboard = () => {
         return c
     }, [floor])
 
-    const tableCell = tableId ? floor.cells.find((c) => c.table.id === tableId) : null
+    const tableCell = tableId && floor ? floor.cells.find((c) => c.table.id === tableId) : null
     const moveOptions = tableCell
         ? floor.cells.filter((c) => c.kind === 'free' && c.table.id !== tableId).map((c) => ({ id: c.table.id, name: c.table.name }))
         : null
@@ -98,7 +96,6 @@ const Dashboard = () => {
         if (d) { setAt(d); setFollowing(false) }
     }
     const moveDay = (days) => { setAt(addDays(at, days)); setFollowing(false) }
-    const goNow = () => { setAt(new Date()); setFollowing(true) }
     const zoomBy = (step) => setZoom((z) => Math.min(1.5, Math.max(0.5, Math.round((z + step) * 10) / 10)))
 
     const toggleSelect = () => {
@@ -122,7 +119,7 @@ const Dashboard = () => {
     }
 
     const startMerge = () => {
-        const res = checkLine([...selected], demo.layout)
+        const res = checkLine([...selected], layout)
         if (!res.ok) { toast.error(res.error); return }
         setMergeError(null)
         setMergeTries(0)
@@ -142,8 +139,21 @@ const Dashboard = () => {
     }
 
     const askStatus = (booking, status) => {
-        if (status === 'arrived') saved(`${booking.headName} marked as seated`)
+        if (status === 'arrived') actions.changeStatus(booking, status)
         else setConfirm({ booking, status })
+    }
+
+    if (phase === 'loading') {
+        return <div className="min-h-screen w-full flex items-center justify-center text-muted-foreground">Loading your floor...</div>
+    }
+
+    if (phase === 'failed') {
+        return (
+            <div className="min-h-screen w-full flex flex-col items-center justify-center gap-3">
+                <p className="text-muted-foreground">Could not reach the server.</p>
+                <button onClick={retry} className="h-9 px-4 rounded-lg bg-primary text-white text-sm hover:bg-primary/85">Try again</button>
+            </div>
+        )
     }
 
     const confirmText = confirm ? CONFIRM[confirm.status] : null
@@ -165,7 +175,7 @@ const Dashboard = () => {
                 onSettings={() => setShowSettings(true)}
                 zoom={zoom}
                 onZoom={zoomBy}
-                onLogout={() => toast.info('Logout (design preview)')}
+                onLogout={actions.logout}
             />
 
             <main className="flex flex-col lg:flex-row gap-4 p-4 items-start">
@@ -187,7 +197,7 @@ const Dashboard = () => {
 
                         <div className="p-3 overflow-auto max-h-[70vh]">
                             <FloorCanvas
-                                layout={demo.layout}
+                                layout={layout}
                                 floor={floor}
                                 zoom={zoom}
                                 highlightBookingId={highlightId}
@@ -205,7 +215,7 @@ const Dashboard = () => {
 
                 <aside className="w-full lg:w-[22rem] xl:w-[26rem] shrink-0 rounded-2xl border border-gray-200 bg-white/80 p-3 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-auto">
                     <BookingList
-                        bookings={demo.bookings}
+                        bookings={bookings}
                         nameById={nameById}
                         at={at}
                         now={now}
@@ -231,7 +241,7 @@ const Dashboard = () => {
             )}
 
             {/* a small box to open the popups that have no button yet. It is removed when the server is connected */}
-            <div className="fixed bottom-4 left-4 z-30 flex flex-col gap-1.5 rounded-xl border border-dashed border-primary/40 bg-white/90 p-2.5 text-xs shadow">
+            {/* <div className="fixed bottom-4 left-4 z-30 flex flex-col gap-1.5 rounded-xl border border-dashed border-primary/40 bg-white/90 p-2.5 text-xs shadow">
                 <span className="font-semibold text-primary">Design preview</span>
                 <div className="flex flex-row flex-wrap gap-1.5">
                     <button onClick={() => setShowFirst(true)} className="rounded-md border border-gray-200 bg-white px-2 py-1 hover:bg-gray-50">First visit</button>
@@ -239,18 +249,27 @@ const Dashboard = () => {
                     <button onClick={() => toast.error('Table-2 is already taken by Rahman')} className="rounded-md border border-gray-200 bg-white px-2 py-1 hover:bg-gray-50">Toast error</button>
                     <button onClick={() => toast.info('Party of 9 has only 8 seats on its tables')} className="rounded-md border border-gray-200 bg-white px-2 py-1 hover:bg-gray-50">Toast info</button>
                 </div>
-            </div>
+            </div> */}
 
-            {showFirst && <ChairPatternPopup onChoose={() => { setShowFirst(false); saved('Chairs arranged') }} />}
+            {/* {showFirst && <ChairPatternPopup onChoose={() => { setShowFirst(false); saved('Chairs arranged') }} />} */}
+
+            {(!layout.dashboardReady || changeChairs) && (
+                <ChairPatternPopup
+                    busy={actions.busy}
+                    onChoose={async (pattern) => { if (await actions.chooseChairs(pattern)) setChangeChairs(false) }}
+                    onClose={layout.dashboardReady ? () => setChangeChairs(false) : undefined}
+                />
+            )}
 
             {bookingForm && (
                 <BookingFormPopup
                     mode={bookingForm.mode}
                     booking={bookingForm.booking}
                     defaultStart={at}
-                    defaultDuration={demo.layout.settings.avgServingMinutes}
+                    defaultDuration={layout.settings.avgServingMinutes}
+                    busy={actions.busy}
                     onClose={() => setBookingForm(null)}
-                    onSubmit={() => { setBookingForm(null); saved(bookingForm.mode === 'edit' ? 'Booking updated' : 'Booking created') }}
+                    onSubmit={async (body) => { if (await actions.saveBooking(bookingForm.mode, bookingForm.booking, body)) setBookingForm(null) }}
                 />
             )}
 
@@ -260,7 +279,8 @@ const Dashboard = () => {
                     message={`${confirm.booking.headName}: ${confirmText.message}`}
                     confirmText={confirmText.button}
                     danger={confirmText.danger}
-                    onConfirm={() => { setConfirm(null); saved(`Booking ${confirm.status}`) }}
+                    busy={actions.busy}
+                    onConfirm={async () => { await actions.changeStatus(confirm.booking, confirm.status); setConfirm(null) }}
                     onCancel={() => setConfirm(null)}
                 />
             )}
@@ -269,7 +289,7 @@ const Dashboard = () => {
                 <TablePopup
                     key={tableCell.table.id}
                     cell={tableCell}
-                    layout={demo.layout}
+                    layout={layout}
                     moveOptions={moveOptions}
                     onClose={() => setTableId(null)}
                     onAssign={() => setAssignIds([tableCell.table.id])}
@@ -296,7 +316,7 @@ const Dashboard = () => {
                 <MergePopup
                     tables={mergeInfo.tables}
                     direction={mergeInfo.direction}
-                    layout={demo.layout}
+                    layout={layout}
                     bookings={offered}
                     error={mergeError}
                     onSubmit={submitMerge}
@@ -306,18 +326,19 @@ const Dashboard = () => {
 
             {showSettings && (
                 <SettingsPopup
-                    settings={demo.layout.settings}
-                    onSave={() => { setShowSettings(false); saved('Settings saved') }}
-                    onChangeChairs={() => { setShowSettings(false); setShowFirst(true) }}
+                    settings={layout.settings}
+                    busy={actions.busy}
+                    onSave={async (body) => { if (await actions.saveSettings(body)) setShowSettings(false) }}
+                    onChangeChairs={() => { setShowSettings(false); setChangeChairs(true) }}
                     onClose={() => setShowSettings(false)}
                 />
             )}
 
             {showPrint && (
                 <PrintView
-                    layout={demo.layout}
+                    layout={layout}
                     floor={floor}
-                    bookings={demo.bookings}
+                    bookings={bookings}
                     nameById={nameById}
                     at={at}
                     onClose={() => setShowPrint(false)}
