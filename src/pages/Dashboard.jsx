@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import DashboardTopBar from '../Components/dashboard/DashboardTopBar'
 import FloorCanvas from '../Components/dashboard/FloorCanvas'
 import FloorLegend from '../Components/dashboard/FloorLegend'
@@ -19,6 +19,8 @@ import { addDays, formatDay, fromInputs, toDateInput, toTimeInput } from '../uti
 import { toast } from '../store/toastStore'
 import useDashboardData from '../hooks/useDashboardData'
 import useDashboardActions from '../hooks/useDashboardActions'
+import useTableActions from '../hooks/useTableActions'
+import useMoveOptions from '../hooks/useMoveOptions'
 
 
 const CHIPS = [
@@ -44,6 +46,7 @@ const saved = (what) => toast.success(`${what} (design preview: nothing was save
 const Dashboard = () => {
     const { phase, retry, layout, setLayout, bookings, at, setAt, following, setFollowing, now, reload, goNow } = useDashboardData()
     const actions = useDashboardActions({ layout, setLayout, reload })
+    const tableActions = useTableActions({ setLayout, reload })
     const [zoom, setZoom] = useState(1)
     const [highlightId, setHighlightId] = useState(null)
     const [showClosed, setShowClosed] = useState(false)
@@ -83,9 +86,17 @@ const Dashboard = () => {
     }, [floor])
 
     const tableCell = tableId && floor ? floor.cells.find((c) => c.table.id === tableId) : null
-    const moveOptions = tableCell
-        ? floor.cells.filter((c) => c.kind === 'free' && c.table.id !== tableId).map((c) => ({ id: c.table.id, name: c.table.name }))
-        : null
+    const moveOptions = useMoveOptions(tableCell ? tableCell.booking : null, nameById)
+
+    useEffect(() => {
+        if (!floor) return
+        setSelected((prev) => {
+            const free = new Set(floor.cells.filter((c) => c.kind === 'free').map((c) => c.table.id))
+            const next = new Set([...prev].filter((id) => free.has(id)))
+            return next.size === prev.size ? prev : next
+        })
+    }, [floor])
+
 
     const changeDate = (text) => {
         const d = fromInputs(text, toTimeInput(at))
@@ -267,9 +278,14 @@ const Dashboard = () => {
                     booking={bookingForm.booking}
                     defaultStart={at}
                     defaultDuration={layout.settings.avgServingMinutes}
-                    busy={actions.busy}
+                    busy={actions.busy || tableActions.busy}
                     onClose={() => setBookingForm(null)}
-                    onSubmit={async (body) => { if (await actions.saveBooking(bookingForm.mode, bookingForm.booking, body)) setBookingForm(null) }}
+                    onSubmit={async (body) => {
+                        const done = bookingForm.tableIds
+                            ? await tableActions.createWithTables(body, bookingForm.tableIds)
+                            : await actions.saveBooking(bookingForm.mode, bookingForm.booking, body)
+                        if (done) { setBookingForm(null); setTableId(null); setSelected(new Set()) }
+                    }}
                 />
             )}
 
@@ -291,13 +307,14 @@ const Dashboard = () => {
                     cell={tableCell}
                     layout={layout}
                     moveOptions={moveOptions}
+                    busy={tableActions.busy}
                     onClose={() => setTableId(null)}
                     onAssign={() => setAssignIds([tableCell.table.id])}
-                    onNewBooking={() => setBookingForm({ mode: 'create', booking: null })}
-                    onSaveTemp={() => saved('Temporary chairs saved')}
-                    onFree={() => { setTableId(null); saved('Table freed') }}
-                    onMove={() => { setTableId(null); saved('Party moved') }}
-                    onSaveSettings={() => { setTableId(null); saved('Table saved') }}
+                    onNewBooking={() => setBookingForm({ mode: 'create', booking: null, tableIds: [tableCell.table.id] })}
+                    onSaveTemp={(booking, id, chairs) => tableActions.saveTemp(booking, id, chairs)}
+                    onFree={async (booking, id) => { if (await tableActions.freeTable(booking, id)) setTableId(null) }}
+                    onMove={async (booking, fromId, toId) => { if (await tableActions.moveTable(booking, fromId, toId)) setTableId(null) }}
+                    onSaveSettings={async (id, body) => { if (await tableActions.saveSettings(id, body)) setTableId(null) }}
                 />
             )}
 
@@ -306,8 +323,9 @@ const Dashboard = () => {
                     title={assignIds.length === 1 ? `Assign ${nameById.get(assignIds[0])} to a booking` : `Assign ${assignIds.length} tables to a booking`}
                     bookings={offered}
                     nameById={nameById}
-                    onPick={() => { setAssignIds(null); setTableId(null); setSelected(new Set()); saved('Tables assigned') }}
-                    onNew={() => { setAssignIds(null); setBookingForm({ mode: 'create', booking: null }) }}
+                    busy={tableActions.busy}
+                    onPick={async (booking) => { if (await tableActions.assignTo(booking, assignIds)) { setAssignIds(null); setTableId(null); setSelected(new Set()) } }}
+                    onNew={() => { setBookingForm({ mode: 'create', booking: null, tableIds: assignIds }); setAssignIds(null) }}
                     onClose={() => setAssignIds(null)}
                 />
             )}
@@ -349,3 +367,4 @@ const Dashboard = () => {
 }
 
 export default Dashboard
+
