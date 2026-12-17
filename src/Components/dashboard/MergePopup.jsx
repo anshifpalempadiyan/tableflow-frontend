@@ -9,14 +9,16 @@ import { blockGeometry } from '../../utils/floor'
 import { blockChairs } from '../../utils/merge'
 import { TEMP_PER_TABLE } from '../../utils/assign'
 import { chairTotal, EMPTY_CHAIRS } from '../../utils/chairs'
-import { formatTime } from '../../utils/time'
+import { addMinutes, formatTime, fromInputs, nextQuarterHour, toDateInput, toTimeInput, MINUTE } from '../../utils/time'
+
+
 
 const digits = (text) => text.replace(/\D/g, '').length
 const validPhone = (text) => /^[0-9+()\-\s]{6,20}$/.test(text) && digits(text) >= 6 && digits(text) <= 15
 
 // tables: the tables of the block, in order. bookings: the bookings that can take it.
 // error: a message from the server (shown at the top, the popup stays open)
-const MergePopup = ({ tables, direction, layout, bookings, error = null, busy = false, defaultBookingId = null, onSubmit, onClose }) => {
+const MergePopup = ({ tables, direction, layout, bookings, error = null, busy = false, defaultBookingId = null, defaultStart, defaultDuration = 90, onSubmit, onClose }) => {
     const names = tables.map((t) => t.name)
     const baseSeats = tables.reduce((sum, t) => sum + t.seats, 0)
     const auto = useMemo(() => blockChairs(tables, direction, layout.chairPattern), [tables, direction, layout.chairPattern])
@@ -24,7 +26,10 @@ const MergePopup = ({ tables, direction, layout, bookings, error = null, busy = 
 
     const [source, setSource] = useState(bookings.length ? 'existing' : 'new')
     const [bookingId, setBookingId] = useState(defaultBookingId || '')
-    const [guest, setGuest] = useState({ headName: '', phone: '', partySize: '' })
+        const [guest, setGuest] = useState(() => {
+        const start = nextQuarterHour(defaultStart || new Date())
+        return { headName: '', phone: '', partySize: '', date: toDateInput(start), time: toTimeInput(start), duration: String(defaultDuration) }
+    })
     const [temp, setTemp] = useState({ ...EMPTY_CHAIRS })
     const [byHand, setByHand] = useState(false)
     const [custom, setCustom] = useState(auto)
@@ -50,6 +55,12 @@ const MergePopup = ({ tables, direction, layout, bookings, error = null, busy = 
             if (!validPhone(guest.phone.trim())) e.phone = 'Phone must have 6 to 15 digits'
             const n = Number(guest.partySize)
             if (!Number.isInteger(n) || n < 1 || n > 500) e.partySize = 'From 1 to 500 people'
+
+                        const startAt = fromInputs(guest.date, guest.time)
+            if (!startAt) e.date = 'Choose a date and a time'
+            else if (startAt.getTime() < Date.now() - 30 * MINUTE) e.date = 'The start cannot be more than 30 minutes in the past'
+            const minutes = Number(guest.duration)
+            if (!Number.isInteger(minutes) || minutes < 15 || minutes > 480) e.duration = 'From 15 to 480 minutes'
         }
         if (byHand && chairTotal(custom) !== baseSeats) e.arrangement = `The chairs must add up to ${baseSeats} seats`
 
@@ -59,11 +70,21 @@ const MergePopup = ({ tables, direction, layout, bookings, error = null, busy = 
         onSubmit({
             booking: source === 'existing'
                 ? { id: chosen._id }
-                : { headName: guest.headName.trim(), phone: guest.phone.trim(), partySize: Number(guest.partySize) },
+                                : {
+                    headName: guest.headName.trim(),
+                    phone: guest.phone.trim(),
+                    partySize: Number(guest.partySize),
+                    startAt: fromInputs(guest.date, guest.time).toISOString(),
+                    durationMinutes: Number(guest.duration),
+                },
             tempChairs: temp,
             arrangement: byHand ? custom : null,
         })
     }
+
+        const newStart = fromInputs(guest.date, guest.time)
+    const newMinutes = Number(guest.duration)
+    const until = newStart && Number.isInteger(newMinutes) && newMinutes > 0 ? `Until ${formatTime(addMinutes(newStart, newMinutes))}` : ''
 
     const segment = (key, text) => (
         <button
@@ -146,7 +167,15 @@ const MergePopup = ({ tables, direction, layout, bookings, error = null, busy = 
                                     <Field label="People" htmlFor="mg-party" error={errors.partySize}>
                                         <input id="mg-party" className={inputClass} type="number" min="1" value={guest.partySize} onChange={guestChange('partySize')} />
                                     </Field>
-                                    <p className="text-xs text-muted-foreground sm:col-span-2">The booking starts at the time shown on the floor and uses the usual stay.</p>
+                                                                        <Field label="Date" htmlFor="mg-date" error={errors.date}>
+                                        <input id="mg-date" className={inputClass} type="date" value={guest.date} onChange={guestChange('date')} />
+                                    </Field>
+                                    <Field label="Time" htmlFor="mg-time">
+                                        <input id="mg-time" className={inputClass} type="time" value={guest.time} onChange={guestChange('time')} />
+                                    </Field>
+                                    <Field label="Stays for (minutes)" htmlFor="mg-duration" error={errors.duration} hint={until} className="sm:col-span-2">
+                                        <input id="mg-duration" className={inputClass} type="number" min="15" max="480" step="5" value={guest.duration} onChange={guestChange('duration')} />
+                                    </Field>
                                 </div>
                             )}
                         </div>

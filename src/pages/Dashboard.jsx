@@ -17,7 +17,7 @@ import PrintView from '../Components/dashboard/PrintView'
 import { buildFloorState } from '../utils/floor'
 import { checkLine } from '../utils/merge'
 import { offerBookings } from '../utils/assign'
-import { addDays, formatDay, fromInputs, nextQuarterHour, toDateInput, toTimeInput } from '../utils/time'
+import { addDays, formatDay, fromInputs, toDateInput, toTimeInput } from '../utils/time'
 import { toast } from '../store/toastStore'
 import useDashboardData from '../hooks/useDashboardData'
 import useDashboardActions from '../hooks/useDashboardActions'
@@ -71,7 +71,7 @@ const Dashboard = () => {
     const floor = useMemo(() => (layout ? buildFloorState(layout, bookings, at, now) : null), [layout, bookings, at, now])
     const nameById = useMemo(() => new Map((layout?.tables || []).map((t) => [t.id, t.name])), [layout])
     const offered = useMemo(() => offerBookings(bookings), [bookings])
-    const mergeActions = useMergeActions({ reload })
+    const mergeActions = useMergeActions({ reload, nameById })
     const drag = useMergeDrag({
         layout,
         floor,
@@ -164,7 +164,6 @@ const Dashboard = () => {
         const done = await mergeActions.create({
             tableIds: mergeInfo.tables.map((t) => t.id),
             form,
-            newBooking: { startAt: nextQuarterHour(at).toISOString(), durationMinutes: layout.settings.avgServingMinutes },
         })
         if (done) { setMergeInfo(null); setSelected(new Set()) }
     }
@@ -355,7 +354,7 @@ const Dashboard = () => {
                     busy={tableActions.busy}
                     onClose={() => setTableId(null)}
                     onAssign={() => setAssignIds([tableCell.table.id])}
-                    onNewBooking={() => setBookingForm({ mode: 'create', booking: null, tableIds: [tableCell.table.id] })}
+                    onNewBooking={() => { setBookingForm({ mode: 'create', booking: null, tableIds: [tableCell.table.id] }); setTableId(null) }}
                     onSaveTemp={(booking, id, chairs) => tableActions.saveTemp(booking, id, chairs)}
                     onFree={async (booking, id) => { if (await tableActions.freeTable(booking, id)) setTableId(null) }}
                     onMove={async (booking, fromId, toId) => { if (await tableActions.moveTable(booking, fromId, toId)) setTableId(null) }}
@@ -370,7 +369,7 @@ const Dashboard = () => {
                     nameById={nameById}
                     busy={tableActions.busy}
                     onPick={async (booking) => { if (await tableActions.assignTo(booking, assignIds)) { setAssignIds(null); setTableId(null); setSelected(new Set()) } }}
-                    onNew={() => { setBookingForm({ mode: 'create', booking: null, tableIds: assignIds }); setAssignIds(null) }}
+                    onNew={() => { setBookingForm({ mode: 'create', booking: null, tableIds: assignIds }); setAssignIds(null); setTableId(null) }}
                     onClose={() => setAssignIds(null)}
                 />
             )}
@@ -382,6 +381,8 @@ const Dashboard = () => {
                     layout={layout}
                     bookings={offered}
                     defaultBookingId={mergeInfo.bookingId}
+                    defaultStart={at}
+                    defaultDuration={layout.settings.avgServingMinutes}
                     error={mergeActions.error}
                     busy={mergeActions.busy}
                     onSubmit={submitMerge}
