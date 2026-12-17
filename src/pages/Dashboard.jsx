@@ -10,15 +10,19 @@ import ChairPatternPopup from '../Components/dashboard/ChairPatternPopup'
 import TablePopup from '../Components/dashboard/TablePopup'
 import AssignPopup from '../Components/dashboard/AssignPopup'
 import MergePopup from '../Components/dashboard/MergePopup'
+import BlockPopup from '../Components/dashboard/BlockPopup'
+import { DndContext, DragOverlay } from '@dnd-kit/core'
 import SettingsPopup from '../Components/dashboard/SettingsPopup'
 import PrintView from '../Components/dashboard/PrintView'
 import { buildFloorState } from '../utils/floor'
 import { checkLine } from '../utils/merge'
 import { offerBookings } from '../utils/assign'
-import { addDays, formatDay, fromInputs, toDateInput, toTimeInput } from '../utils/time'
+import { addDays, formatDay, fromInputs, nextQuarterHour, toDateInput, toTimeInput } from '../utils/time'
 import { toast } from '../store/toastStore'
 import useDashboardData from '../hooks/useDashboardData'
 import useDashboardActions from '../hooks/useDashboardActions'
+import useMergeActions from '../hooks/useMergeActions'
+import useMergeDrag from '../hooks/useMergeDrag'
 import useTableActions from '../hooks/useTableActions'
 import useMoveOptions from '../hooks/useMoveOptions'
 
@@ -35,7 +39,7 @@ const CONFIRM = {
     cancelled: { title: 'Cancel this booking?', message: 'Its tables become free for other bookings. This cannot be undone.', button: 'Yes, cancel it', danger: true },
 }
 
-const saved = (what) => toast.success(`${what} (design preview: nothing was saved)`)
+// const saved = (what) => toast.success(`${what} (design preview: nothing was saved)`)
 
 
 
@@ -59,8 +63,7 @@ const Dashboard = () => {
     const [confirm, setConfirm] = useState(null)              // { booking, status }
     const [assignIds, setAssignIds] = useState(null)
     const [mergeInfo, setMergeInfo] = useState(null)          // { tables, direction }
-    const [mergeError, setMergeError] = useState(null)
-    const [mergeTries, setMergeTries] = useState(0)
+    const [blockEdit, setBlockEdit] = useState(null)          // { block, tables, direction, extraTable }
     const [changeChairs, setChangeChairs] = useState(false)
     const [showSettings, setShowSettings] = useState(false)
     const [showPrint, setShowPrint] = useState(false)
@@ -68,6 +71,15 @@ const Dashboard = () => {
     const floor = useMemo(() => (layout ? buildFloorState(layout, bookings, at, now) : null), [layout, bookings, at, now])
     const nameById = useMemo(() => new Map((layout?.tables || []).map((t) => [t.id, t.name])), [layout])
     const offered = useMemo(() => offerBookings(bookings), [bookings])
+    const mergeActions = useMergeActions({ reload })
+    const drag = useMergeDrag({
+        layout,
+        floor,
+        enabled: !selectMode,
+        onCreate: (d) => { mergeActions.clearError(); setMergeInfo({ tables: d.tables, direction: d.direction, bookingId: d.bookingId }) },
+        onExtend: (d) => { mergeActions.clearError(); setBlockEdit({ block: d.block, tables: d.ordered, direction: d.direction, extraTable: d.extraTable }) },
+    })
+
 
     const counts = useMemo(() => {
         const c = { free: 0, booked: 0, seated: 0, disabled: 0 }
@@ -132,21 +144,38 @@ const Dashboard = () => {
     const startMerge = () => {
         const res = checkLine([...selected], layout)
         if (!res.ok) { toast.error(res.error); return }
-        setMergeError(null)
-        setMergeTries(0)
-        setMergeInfo({ tables: res.ordered, direction: res.direction })
+        mergeActions.clearError()
+        setMergeInfo({ tables: res.ordered, direction: res.direction, bookingId: null })
     }
 
     // the preview shows the red error banner on the first try, and works on the second
-    const submitMerge = () => {
-        if (mergeTries === 0) {
-            setMergeTries(1)
-            setMergeError('Table-2 is already taken by Rahman (this error is only a design preview)')
-            return
-        }
-        setMergeInfo(null)
-        setSelected(new Set())
-        saved('Tables merged')
+    // const submitMerge = () => {
+    //     if (mergeTries === 0) {
+    //         setMergeTries(1)
+    //         setMergeError('Table-2 is already taken by Rahman (this error is only a design preview)')
+    //         return
+    //     }
+    //     setMergeInfo(null)
+    //     setSelected(new Set())
+    //     saved('Tables merged')
+    // }
+
+    const submitMerge = async (form) => {
+        const done = await mergeActions.create({
+            tableIds: mergeInfo.tables.map((t) => t.id),
+            form,
+            newBooking: { startAt: nextQuarterHour(at).toISOString(), durationMinutes: layout.settings.avgServingMinutes },
+        })
+        if (done) { setMergeInfo(null); setSelected(new Set()) }
+    }
+
+    // a click on a merged block: change it, take a table out, or unmerge
+    const openBlock = (block) => {
+        if (selectMode) return
+        setHighlightId(block.booking._id)
+        mergeActions.clearError()
+        const byId = new Map(layout.tables.map((t) => [t.id, t]))
+        setBlockEdit({ block, tables: block.tableIds.map((id) => byId.get(id)), direction: block.direction, extraTable: null })
     }
 
     const askStatus = (booking, status) => {
@@ -207,15 +236,31 @@ const Dashboard = () => {
                         </div>
 
                         <div className="p-3 overflow-auto max-h-[70vh]">
-                            <FloorCanvas
-                                layout={layout}
-                                floor={floor}
-                                zoom={zoom}
-                                highlightBookingId={highlightId}
-                                selectedIds={selected}
-                                onCellClick={clickCell}
-                                onBlockClick={(block) => setHighlightId(highlightId === block.booking._id ? null : block.booking._id)}
-                            />
+                            <DndContext
+                                sensors={drag.sensors}
+                                onDragStart={drag.onDragStart}
+                                onDragEnd={drag.onDragEnd}
+                                onDragCancel={drag.onDragCancel}
+                            >
+                                <FloorCanvas
+                                    layout={layout}
+                                    floor={floor}
+                                    zoom={zoom}
+                                    highlightBookingId={highlightId}
+                                    selectedIds={selected}
+                                    onCellClick={clickCell}
+                                    onBlockClick={openBlock}
+                                    dnd
+                                    canDrag={drag.canDrag}
+                                />
+                                <DragOverlay>
+                                    {drag.activeCell && (
+                                        <div className="rounded-lg border border-primary bg-white px-3 py-1.5 text-sm font-semibold text-primary shadow-lg">
+                                            {drag.activeCell.table.name}
+                                        </div>
+                                    )}
+                                </DragOverlay>
+                            </DndContext>
                         </div>
 
                         <div className="px-4 py-2.5 border-t border-gray-100">
@@ -336,9 +381,27 @@ const Dashboard = () => {
                     direction={mergeInfo.direction}
                     layout={layout}
                     bookings={offered}
-                    error={mergeError}
+                    defaultBookingId={mergeInfo.bookingId}
+                    error={mergeActions.error}
+                    busy={mergeActions.busy}
                     onSubmit={submitMerge}
                     onClose={() => setMergeInfo(null)}
+                />
+            )}
+
+            {blockEdit && (
+                <BlockPopup
+                    key={blockEdit.block.key + (blockEdit.extraTable ? blockEdit.extraTable.id : '')}
+                    block={blockEdit.block}
+                    tables={blockEdit.tables}
+                    direction={blockEdit.direction}
+                    extraTable={blockEdit.extraTable}
+                    layout={layout}
+                    error={mergeActions.error}
+                    busy={mergeActions.busy}
+                    onSave={async (body) => { if (await mergeActions.update(blockEdit.block, body)) setBlockEdit(null) }}
+                    onUnmerge={async () => { if (await mergeActions.remove(blockEdit.block)) setBlockEdit(null) }}
+                    onClose={() => setBlockEdit(null)}
                 />
             )}
 

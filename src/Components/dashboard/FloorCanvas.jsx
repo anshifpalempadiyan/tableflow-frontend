@@ -1,6 +1,8 @@
 import React from 'react'
 import TableSvg from './TableSvg'
 import { drawGeometry, blockGeometry } from '../../utils/floor'
+import { CellSlot, BlockSlot, PlainCell, PlainBlock } from './DragSlots'
+
 
 export const BASE_CELL = 132   // pixels of one grid cell at zoom 1
 
@@ -30,8 +32,11 @@ const cellTitle = (cell) => {
 
 // the floor: one square per grid cell. Tables with a booking at the viewed time are coloured,
 // and merged tables are drawn as one block that covers their cells
-const FloorCanvas = ({ layout, floor, zoom = 1, highlightBookingId = null, selectedIds = null, onCellClick, onBlockClick }) => {
+const FloorCanvas = ({ layout, floor, zoom = 1, highlightBookingId = null, selectedIds = null, onCellClick, onBlockClick, dnd = false, canDrag = false }) => {
     const size = Math.round(BASE_CELL * zoom)
+    const Cell = dnd ? CellSlot : PlainCell
+    const Block = dnd ? BlockSlot : PlainBlock
+
 
     return (
         <div
@@ -40,11 +45,11 @@ const FloorCanvas = ({ layout, floor, zoom = 1, highlightBookingId = null, selec
             data-testid="floor-grid"
         >
             {floor.cells.map((cell) => (
-                <div
+                <Cell
                     key={cell.table.id}
+                    cell={cell}
+                    draggable={canDrag && cell.kind !== 'disabled'}
                     style={{ gridRow: cell.table.row + 1, gridColumn: cell.table.column + 1 }}
-                    className="border border-slate-200/80 bg-white/50 p-1.5"
-                    data-cell={cell.table.id}
                 >
                     <TableSvg
                         geometry={drawGeometry(cell.chairs, cell.tempChairs)}
@@ -55,18 +60,17 @@ const FloorCanvas = ({ layout, floor, zoom = 1, highlightBookingId = null, selec
                         onClick={onCellClick ? () => onCellClick(cell) : undefined}
                         title={cellTitle(cell)}
                     />
-                </div>
+                </Cell>
             ))}
 
             {floor.blocks.map((block) => (
-                <div
+                <Block
                     key={block.key}
+                    block={block}
                     style={{
                         gridRow: `${block.row + 1} / span ${block.rowSpan}`,
                         gridColumn: `${block.column + 1} / span ${block.colSpan}`
                     }}
-                    className="border border-slate-200/80 bg-white/50 p-1.5"
-                    data-block={block.mergeId}
                 >
                     <TableSvg
                         geometry={blockGeometry(block.view.outer, block.view.tempChairs, block.direction, block.tableIds.length)}
@@ -76,7 +80,7 @@ const FloorCanvas = ({ layout, floor, zoom = 1, highlightBookingId = null, selec
                         onClick={onBlockClick ? () => onBlockClick(block) : undefined}
                         title={`${block.tableNames.join(' + ')}, ${block.booking.headName}, ${block.booking.status}`}
                     />
-                </div>
+                </Block>
             ))}
         </div>
     )

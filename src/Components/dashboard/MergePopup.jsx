@@ -16,14 +16,14 @@ const validPhone = (text) => /^[0-9+()\-\s]{6,20}$/.test(text) && digits(text) >
 
 // tables: the tables of the block, in order. bookings: the bookings that can take it.
 // error: a message from the server (shown at the top, the popup stays open)
-const MergePopup = ({ tables, direction, layout, bookings, error = null, busy = false, onSubmit, onClose }) => {
+const MergePopup = ({ tables, direction, layout, bookings, error = null, busy = false, defaultBookingId = null, onSubmit, onClose }) => {
     const names = tables.map((t) => t.name)
     const baseSeats = tables.reduce((sum, t) => sum + t.seats, 0)
     const auto = useMemo(() => blockChairs(tables, direction, layout.chairPattern), [tables, direction, layout.chairPattern])
     const maxTemp = TEMP_PER_TABLE * tables.length
 
     const [source, setSource] = useState(bookings.length ? 'existing' : 'new')
-    const [bookingId, setBookingId] = useState('')
+    const [bookingId, setBookingId] = useState(defaultBookingId || '')
     const [guest, setGuest] = useState({ headName: '', phone: '', partySize: '' })
     const [temp, setTemp] = useState({ ...EMPTY_CHAIRS })
     const [byHand, setByHand] = useState(false)
